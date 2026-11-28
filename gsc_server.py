@@ -38,7 +38,43 @@ logging.getLogger("googleapiclient.discovery_cache").setLevel(logging.ERROR)
 # MCP
 from mcp.server.fastmcp import FastMCP
 
-mcp = FastMCP("Solar Up Search Console", stateless_http=True, json_response=True)
+from mcp.server.auth.provider import AccessToken, TokenVerifier
+from mcp.server.auth.settings import AuthSettings
+from pydantic import AnyHttpUrl
+import jwt
+
+RESOURCE = "https://solarup-gsc-mcp-699544166058.asia-southeast1.run.app/mcp"
+SCOPE = "read:gsc"
+ISSUER = os.environ.get("AUTH0_ISSUER", "").rstrip("/") + "/"
+CLIENT_ID = os.environ.get("AUTH0_CLIENT_ID", "").strip()
+if not ISSUER.startswith("https://") or not CLIENT_ID:
+    raise RuntimeError("AUTH0_ISSUER and AUTH0_CLIENT_ID must be configured")
+
+class Auth0Verifier(TokenVerifier):
+    def __init__(self):
+        self.jwks = jwt.PyJWKClient(ISSUER + ".well-known/jwks.json", timeout=5)
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        try:
+            key = await asyncio.to_thread(self.jwks.get_signing_key_from_jwt, token)
+            claims = jwt.decode(token, key.key, algorithms=["RS256"], audience=RESOURCE,
+                                issuer=ISSUER, options={"require": ["exp", "iat", "sub", "iss", "aud"]})
+            scopes = claims.get("scope", "").split()
+            if claims.get("azp") != CLIENT_ID or claims.get("gty") == "client-credentials":
+                return None
+            if SCOPE not in scopes or SCOPE not in claims.get("permissions", []):
+                return None
+            return AccessToken(token=token, client_id=CLIENT_ID, scopes=scopes,
+                               expires_at=int(claims["exp"]))
+        except Exception:
+            return None
+
+mcp = FastMCP("Solar Up Search Console", stateless_http=True, json_response=True,
+              token_verifier=Auth0Verifier(),
+              auth=AuthSettings(issuer_url=AnyHttpUrl(ISSUER),
+                                resource_server_url=AnyHttpUrl(RESOURCE),
+                                required_scopes=[SCOPE]))
+
 
 def _expand_path(path: Optional[str]) -> Optional[str]:
     """Expand ``~`` and environment variables in a path, returning None for empty input.
