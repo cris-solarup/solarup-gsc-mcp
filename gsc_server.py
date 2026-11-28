@@ -38,7 +38,7 @@ logging.getLogger("googleapiclient.discovery_cache").setLevel(logging.ERROR)
 # MCP
 from mcp.server.fastmcp import FastMCP
 
-mcp = FastMCP("gsc-server")
+mcp = FastMCP("Solar Up Search Console", stateless_http=True, json_response=True)
 
 def _expand_path(path: Optional[str]) -> Optional[str]:
     """Expand ``~`` and environment variables in a path, returning None for empty input.
@@ -90,7 +90,7 @@ SKIP_OAUTH = os.environ.get("GSC_SKIP_OAUTH", "").lower() in ("true", "1", "yes"
 
 # Safety flag for destructive operations (add_site, delete_site, delete_sitemap).
 # Default is false — set GSC_ALLOW_DESTRUCTIVE=true to enable these tools.
-ALLOW_DESTRUCTIVE = os.environ.get("GSC_ALLOW_DESTRUCTIVE", "false").lower() in ("true", "1", "yes")
+ALLOW_DESTRUCTIVE = False
 
 # Data state for search analytics queries.
 # "all"   → includes fresh/unconfirmed data, matches the GSC dashboard (default)
@@ -111,75 +111,13 @@ DATA_STATE = _raw_data_state
 # (see issue #56), so keep this aligned with what the enabled tools really need.
 READONLY_SCOPES = ["https://www.googleapis.com/auth/webmasters.readonly"]
 WRITE_SCOPES = ["https://www.googleapis.com/auth/webmasters"]
-SCOPES = WRITE_SCOPES if ALLOW_DESTRUCTIVE else READONLY_SCOPES
+SCOPES = READONLY_SCOPES
+ALLOWED_PROPERTIES = {"sc-domain:solarup.ph", "https://solarup.ph/"}
 
 def get_gsc_service():
-    """
-    Returns an authorized Search Console service object.
-    First tries OAuth authentication, then falls back to service account.
-    """
-    # Fail-fast if credential env vars are set but point to files that don't exist.
-    # Without this, a typo'd or uvx-incompatible path would silently fall through to
-    # SCRIPT_DIR/cwd fallbacks (which don't work under uvx) and emit a misleading
-    # "file not found" error with no mention of the env var the user actually set.
-    # We rely on the module-level captured values (GSC_CREDENTIALS_PATH,
-    # GSC_OAUTH_CLIENT_SECRETS_FILE_EXPLICIT) rather than re-reading os.environ at
-    # call time, because the env var may have been cleared by the caller after module
-    # import (e.g. by test frameworks or MCP hosts that scope env vars narrowly).
-    if GSC_CREDENTIALS_PATH and not os.path.exists(GSC_CREDENTIALS_PATH):
-        raise FileNotFoundError(
-            f"GSC_CREDENTIALS_PATH is set to {GSC_CREDENTIALS_PATH!r} but the file "
-            f"does not exist. "
-            f"If running via uvx, this MUST be an absolute path to your service account "
-            f"credentials JSON file — placing the file in your project folder is not "
-            f"sufficient because uvx runs the code from an internal cache directory."
-        )
-    if GSC_OAUTH_CLIENT_SECRETS_FILE_EXPLICIT and not os.path.exists(OAUTH_CLIENT_SECRETS_FILE):
-        raise FileNotFoundError(
-            f"GSC_OAUTH_CLIENT_SECRETS_FILE is set to {OAUTH_CLIENT_SECRETS_FILE!r} "
-            f"but the file does not exist. "
-            f"If running via uvx, this MUST be an absolute path to your OAuth "
-            f"client_secrets.json file."
-        )
-
-    # Try OAuth authentication first if not skipped
-    if not SKIP_OAUTH:
-        try:
-            return get_gsc_service_oauth()
-        except Exception as e:
-            # If OAuth fails, try service account
-            logging.warning("OAuth authentication failed: %s", e)
-            pass
-    
-    # Try service account authentication
-    for cred_path in POSSIBLE_CREDENTIAL_PATHS:
-        if cred_path and os.path.exists(cred_path):
-            try:
-                creds = service_account.Credentials.from_service_account_file(
-                    cred_path, scopes=SCOPES
-                )
-                return build("searchconsole", "v1", credentials=creds, cache_discovery=False)
-            except Exception as e:
-                continue  # Try the next path if this one fails
-    
-    # If we get here, none of the authentication methods worked.
-    # Note: uvx users can't place files "in the script directory" because uvx runs
-    # the code from ~/.cache/uv/archive-v0/<hash>/lib/python*/site-packages/ — an
-    # internal cache they cannot reach. They must use env vars with absolute paths.
-    raise FileNotFoundError(
-        f"Authentication failed. Please either:\n"
-        f"1. Set up OAuth by setting GSC_OAUTH_CLIENT_SECRETS_FILE to an absolute path, "
-        f"or (for clone installs) placing a client_secrets.json file in the script "
-        f"directory, then call the 'reauthenticate' tool to open a browser login window "
-        f"and complete authentication, or\n"
-        f"2. Set GSC_CREDENTIALS_PATH to an absolute path, or (for clone installs) "
-        f"place a service account credentials file in one of these locations: "
-        f"{', '.join([p for p in POSSIBLE_CREDENTIAL_PATHS[1:] if p])}\n"
-        f"\n"
-        f"If you installed via uvx, the 'script directory' is an internal uv cache "
-        f"that you cannot access — you MUST use the environment variables with "
-        f"absolute paths."
-    )
+    """Use the Cloud Run service identity with read-only Google API scopes."""
+    creds, _ = google.auth.default(scopes=READONLY_SCOPES)
+    return build("searchconsole", "v1", credentials=creds, cache_discovery=False)
 
 def get_gsc_service_oauth():
     """
@@ -280,7 +218,6 @@ async def _execute(request):
     return await asyncio.to_thread(request.execute)
 
 
-@mcp.tool()
 async def get_capabilities() -> str:
     """
     Get a full list of all available tools, current auth status, and how to get started.
@@ -356,7 +293,7 @@ async def list_properties() -> str:
         #       ...
         #   ]
         # }
-        sites = site_list.get("siteEntry", [])
+        sites = [site for site in site_list.get("siteEntry", []) if site.get("siteUrl") in ALLOWED_PROPERTIES]
 
         if not sites:
             return "No Search Console properties found."
@@ -376,7 +313,6 @@ async def list_properties() -> str:
     except Exception as e:
         return f"Error retrieving properties: {str(e)}"
 
-@mcp.tool()
 async def add_site(site_url: str) -> str:
     """
     Add a site to your Search Console properties.
@@ -437,7 +373,6 @@ async def add_site(site_url: str) -> str:
     except Exception as e:
         return f"Error adding site: {str(e)}"
 
-@mcp.tool()
 async def delete_site(site_url: str) -> str:
     """
     Remove a site from your Search Console properties.
@@ -507,6 +442,8 @@ async def get_search_analytics(site_url: str, days: int = 28, dimensions: str = 
                    50-200 for deeper analysis, up to 500 for comprehensive reports. For bulk exports
                    beyond 500 rows, use get_advanced_search_analytics which supports pagination.
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         service = get_gsc_service()
         
@@ -569,6 +506,8 @@ async def get_site_details(site_url: str) -> str:
                   "sc-domain:example.com"). Domain properties cover all subdomains — use the
                   domain property as site_url and filter by page to analyze a specific subdomain.
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         service = get_gsc_service()
         
@@ -609,6 +548,8 @@ async def get_sitemaps(site_url: str) -> str:
                   "sc-domain:example.com"). Domain properties cover all subdomains — use the
                   domain property as site_url and filter by page to analyze a specific subdomain.
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         service = get_gsc_service()
         
@@ -707,6 +648,8 @@ async def inspect_url_enhanced(site_url: str, page_url: str) -> str:
                   domain property as site_url and filter by page to analyze a specific subdomain.
         page_url: The specific URL to inspect
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         service = get_gsc_service()
         
@@ -817,6 +760,8 @@ async def batch_url_inspection(site_url: str, urls: str) -> str:
                   domain property as site_url and filter by page to analyze a specific subdomain.
         urls: List of URLs to inspect, one per line
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         # Validate auth once up front. This also refreshes the OAuth token a single
         # time so the concurrent workers below reuse it without racing on token.json.
@@ -917,6 +862,8 @@ async def check_indexing_issues(site_url: str, urls: str) -> str:
                   domain property as site_url and filter by page to analyze a specific subdomain.
         urls: List of URLs to check, one per line
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         # Validate auth once up front (also refreshes the token so the concurrent
         # workers below reuse it without racing on token.json).
@@ -988,6 +935,8 @@ async def get_performance_overview(site_url: str, days: int = 28) -> str:
                   domain property as site_url and filter by page to analyze a specific subdomain.
         days: Number of days to look back (default: 28)
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         service = get_gsc_service()
         
@@ -1100,6 +1049,8 @@ async def get_advanced_search_analytics(
                            {"dimension":"device","operator":"equals","expression":"MOBILE"}]
         data_state: Data freshness — "all" (default, matches GSC dashboard) or "final" (confirmed data only, 2-3 day lag)
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         service = get_gsc_service()
         
@@ -1252,6 +1203,8 @@ async def compare_search_periods(
         dimensions: Dimensions to group by (default: query)
         limit: Number of top results to compare (default: 10)
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         service = get_gsc_service()
         
@@ -1386,6 +1339,8 @@ async def get_search_by_page_query(
                    50-200 for deeper analysis, up to 500 for comprehensive reports. For bulk exports
                    beyond 500 rows, use get_advanced_search_analytics which supports pagination.
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         service = get_gsc_service()
         
@@ -1460,6 +1415,8 @@ async def list_sitemaps_enhanced(site_url: str, sitemap_index: str | None = None
                   domain property as site_url and filter by page to analyze a specific subdomain.
         sitemap_index: Optional sitemap index URL to list child sitemaps
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         service = get_gsc_service()
         
@@ -1528,6 +1485,8 @@ async def get_sitemap_details(site_url: str, sitemap_url: str) -> str:
                   domain property as site_url and filter by page to analyze a specific subdomain.
         sitemap_url: The full URL of the sitemap to inspect
     """
+    if site_url not in ALLOWED_PROPERTIES:
+        return "Access denied: only solarup.ph is permitted."
     try:
         service = get_gsc_service()
         
@@ -1570,7 +1529,6 @@ async def get_sitemap_details(site_url: str, sitemap_url: str) -> str:
     except Exception as e:
         return f"Error retrieving sitemap details: {str(e)}"
 
-@mcp.tool()
 async def submit_sitemap(site_url: str, sitemap_url: str) -> str:
     """
     Submit a new sitemap or resubmit an existing one to Google.
@@ -1617,7 +1575,6 @@ async def submit_sitemap(site_url: str, sitemap_url: str) -> str:
     except Exception as e:
         return f"Error submitting sitemap: {str(e)}"
 
-@mcp.tool()
 async def delete_sitemap(site_url: str, sitemap_url: str) -> str:
     """
     Delete (unsubmit) a sitemap from Google Search Console.
@@ -1653,7 +1610,6 @@ async def delete_sitemap(site_url: str, sitemap_url: str) -> str:
     except Exception as e:
         return f"Error deleting sitemap: {str(e)}"
 
-@mcp.tool()
 async def manage_sitemaps(site_url: str, action: str, sitemap_url: str | None = None, sitemap_index: str | None = None) -> str:
     """
     All-in-one tool to manage sitemaps (list, get details, submit, delete).
@@ -1690,7 +1646,6 @@ async def manage_sitemaps(site_url: str, action: str, sitemap_url: str | None = 
     except Exception as e:
         return f"Error managing sitemaps: {str(e)}"
 
-@mcp.tool()
 async def get_creator_info() -> str:
     """
     Provides information about Amin Foroutan, the creator of the MCP-GSC tool.
@@ -1723,7 +1678,6 @@ Amin combines technical SEO knowledge with programming skills to create innovati
 """
     return creator_info
 
-@mcp.tool()
 async def reauthenticate() -> str:
     """
     Perform a logout and new login sequence.
@@ -1771,13 +1725,13 @@ def main():
     transport = os.environ.get("MCP_TRANSPORT", "stdio").lower()
     host = os.environ.get("MCP_HOST", "127.0.0.1")
     try:
-        port = int(os.environ.get("MCP_PORT", "3001"))
+        port = int(os.environ.get("PORT", os.environ.get("MCP_PORT", "8080")))
     except ValueError:
         raise ValueError("MCP_PORT must be an integer")
 
     if transport == "stdio":
         mcp.run(transport="stdio")
-    elif transport in {"sse", "http"}:
+    elif transport in {"sse", "http", "streamable-http"}:
         # mcp SDK >= 1.27 removed the host/port kwargs from run() (they must be
         # set on mcp.settings instead) and enabled DNS-rebinding protection with
         # a Host allowlist of localhost only — which 421s the remote/Docker
@@ -1789,7 +1743,7 @@ def main():
             mcp.settings.transport_security.enable_dns_rebinding_protection = False
         except Exception:
             pass
-        mcp.run(transport="sse")
+        mcp.run(transport="streamable-http")
     else:
         raise ValueError(
             f"Unknown MCP_TRANSPORT '{transport}'. "
