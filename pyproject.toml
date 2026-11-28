@@ -24,6 +24,7 @@ dependencies = [
     "google-auth-oauthlib>=1.2.1",
     "mcp[cli]>=1.27.2,<2.0.0",
     "platformdirs>=4.0.0",
+    "PyJWT[crypto]>=2.10,<3",
 ]
 
 [project.urls]
