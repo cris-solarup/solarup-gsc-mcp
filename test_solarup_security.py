@@ -43,6 +43,15 @@ class SecurityTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertIsNone(self.verify(self.token(**changes)))
 
+    def test_diagnostics_do_not_log_token_or_claim_values(self):
+        token = self.token(azp="private-test-client-value")
+        with self.assertLogs("solarup.auth", level="WARNING") as logs:
+            self.assertIsNone(self.verify(token))
+        self.assertIn("client_mismatch", " ".join(logs.output))
+        self.assertNotIn(token, " ".join(logs.output))
+        self.assertNotIn("private-test-client-value", " ".join(logs.output))
+        self.assertNotIn("auth0|test", " ".join(logs.output))
+
     def test_invalid_signature(self):
         other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         claims = jwt.decode(self.token(), options={"verify_signature":False})
