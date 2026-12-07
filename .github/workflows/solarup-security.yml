@@ -1,0 +1,18 @@
+name: Solar Up MCP security tests
+on:
+  push:
+    branches: [solarup-cloud-run-readonly]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production container
+        run: docker build -t solarup-mcp-test .
+      - name: Run isolated security tests
+        run: docker run --rm -v "$PWD/test_solarup_security.py:/app/test_solarup_security.py:ro" solarup-mcp-test uv run --no-sync python -m unittest -v test_solarup_security
