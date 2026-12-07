@@ -51,6 +51,11 @@ class SecurityTests(unittest.TestCase):
 
     def test_property_guard_and_tools(self):
         tools = asyncio.run(s.mcp.list_tools())
+        for tool in tools:
+            self.assertIsNotNone(tool.annotations)
+            self.assertIs(tool.annotations.readOnlyHint, True)
+            self.assertIs(tool.annotations.destructiveHint, False)
+            self.assertIs(tool.annotations.openWorldHint, False)
         self.assertEqual({t.name for t in tools}, {
             "list_properties", "get_search_analytics", "get_site_details",
             "get_sitemaps", "inspect_url_enhanced", "batch_url_inspection",

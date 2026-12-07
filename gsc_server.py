@@ -310,7 +310,7 @@ Destructive (disabled by default, set GSC_ALLOW_DESTRUCTIVE=true to enable):
 """
 
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def list_properties() -> str:
     """
     List all Google Search Console (GSC) properties and sites the user has access to.
@@ -462,7 +462,7 @@ async def delete_site(site_url: str) -> str:
     except Exception as e:
         return f"Error removing site: {str(e)}"
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def get_search_analytics(site_url: str, days: int = 28, dimensions: str = "query", row_limit: int = 20) -> str:
     """
     Get search analytics data for a specific property.
@@ -532,7 +532,7 @@ async def get_search_analytics(site_url: str, days: int = 28, dimensions: str = 
             return _site_not_found_error(site_url)
         return f"Error retrieving search analytics: {str(e)}"
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def get_site_details(site_url: str) -> str:
     """
     Get detailed information about a specific Search Console property.
@@ -574,7 +574,7 @@ async def get_site_details(site_url: str) -> str:
     except Exception as e:
         return f"Error retrieving site details: {str(e)}"
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def get_sitemaps(site_url: str) -> str:
     """
     List all sitemaps for a specific Search Console property.
@@ -673,7 +673,7 @@ def _rich_results_summary(inspection: Dict[str, Any]) -> Optional[Dict[str, Any]
         ],
     }
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def inspect_url_enhanced(site_url: str, page_url: str) -> str:
     """
     Enhanced URL inspection to check indexing status and rich results in Google.
@@ -782,7 +782,7 @@ def _inspect_single_url(site_url: str, page_url: str) -> Dict[str, Any]:
         return {"url": page_url, "error": str(e)}
 
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def batch_url_inspection(site_url: str, urls: str) -> str:
     """
     Inspect multiple URLs in batch (within API limits).
@@ -887,7 +887,7 @@ def _check_indexing_single_url(site_url: str, page_url: str) -> Dict[str, Option
     return result
 
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def check_indexing_issues(site_url: str, urls: str) -> str:
     """
     Check for specific indexing issues across multiple URLs.
@@ -960,7 +960,7 @@ async def check_indexing_issues(site_url: str, urls: str) -> str:
     except Exception as e:
         return f"Error checking indexing issues: {str(e)}"
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def get_performance_overview(site_url: str, days: int = 28) -> str:
     """
     Get a performance overview for a specific property.
@@ -1040,7 +1040,7 @@ async def get_performance_overview(site_url: str, days: int = 28) -> str:
             return _site_not_found_error(site_url)
         return f"Error retrieving performance overview: {str(e)}"
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def get_advanced_search_analytics(
     site_url: str, 
     start_date: str | None = None, 
@@ -1207,7 +1207,7 @@ async def get_advanced_search_analytics(
             return _site_not_found_error(site_url)
         return f"Error retrieving advanced search analytics: {str(e)}"
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def compare_search_periods(
     site_url: str,
     period1_start: str,
@@ -1355,7 +1355,7 @@ async def compare_search_periods(
             return _site_not_found_error(site_url)
         return f"Error comparing search periods: {str(e)}"
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def get_search_by_page_query(
     site_url: str,
     page_url: str,
@@ -1440,7 +1440,7 @@ async def get_search_by_page_query(
     except Exception as e:
         return f"Error retrieving page query data: {str(e)}"
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def list_sitemaps_enhanced(site_url: str, sitemap_index: str | None = None) -> str:
     """
     List all sitemaps for a specific Search Console property with detailed information.
@@ -1510,7 +1510,7 @@ async def list_sitemaps_enhanced(site_url: str, sitemap_index: str | None = None
             return _site_not_found_error(site_url)
         return f"Error retrieving sitemaps: {str(e)}"
 
-@mcp.tool()
+@mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
 async def get_sitemap_details(site_url: str, sitemap_url: str) -> str:
     """
     Get detailed information about a specific sitemap.
