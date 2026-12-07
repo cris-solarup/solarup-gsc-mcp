@@ -50,24 +50,49 @@ CLIENT_ID = os.environ.get("AUTH0_CLIENT_ID", "").strip()
 if not ISSUER.startswith("https://") or not CLIENT_ID:
     raise RuntimeError("AUTH0_ISSUER and AUTH0_CLIENT_ID must be configured")
 
+AUTH_LOG = logging.getLogger("solarup.auth")
+
 class Auth0Verifier(TokenVerifier):
     def __init__(self):
         self.jwks = jwt.PyJWKClient(ISSUER + ".well-known/jwks.json", timeout=5)
 
     async def verify_token(self, token: str) -> AccessToken | None:
+        # Fixed reason codes only: never log tokens, claims, user IDs or exceptions.
         try:
             key = await asyncio.to_thread(self.jwks.get_signing_key_from_jwt, token)
             claims = jwt.decode(token, key.key, algorithms=["RS256"], audience=RESOURCE,
                                 issuer=ISSUER, options={"require": ["exp", "iat", "sub", "iss", "aud"]})
             scopes = claims.get("scope", "").split()
-            if claims.get("azp") != CLIENT_ID or claims.get("gty") == "client-credentials":
+            if claims.get("azp") != CLIENT_ID:
+                AUTH_LOG.warning("MCP auth rejected: client_mismatch")
                 return None
-            if SCOPE not in scopes or SCOPE not in claims.get("permissions", []):
+            if claims.get("gty") == "client-credentials":
+                AUTH_LOG.warning("MCP auth rejected: machine_token")
                 return None
+            if SCOPE not in scopes:
+                AUTH_LOG.warning("MCP auth rejected: missing_scope")
+                return None
+            if SCOPE not in claims.get("permissions", []):
+                AUTH_LOG.warning("MCP auth rejected: missing_permission")
+                return None
+            AUTH_LOG.warning("MCP auth accepted")
             return AccessToken(token=token, client_id=CLIENT_ID, scopes=scopes,
                                expires_at=int(claims["exp"]))
+        except jwt.ExpiredSignatureError:
+            AUTH_LOG.warning("MCP auth rejected: expired")
+        except jwt.InvalidAudienceError:
+            AUTH_LOG.warning("MCP auth rejected: audience_mismatch")
+        except jwt.InvalidIssuerError:
+            AUTH_LOG.warning("MCP auth rejected: issuer_mismatch")
+        except jwt.InvalidSignatureError:
+            AUTH_LOG.warning("MCP auth rejected: invalid_signature")
+        except jwt.PyJWKClientError:
+            AUTH_LOG.warning("MCP auth rejected: jwks_error")
+        except jwt.InvalidTokenError:
+            AUTH_LOG.warning("MCP auth rejected: invalid_token")
         except Exception:
-            return None
+            AUTH_LOG.warning("MCP auth rejected: validation_error")
+        return None
 
 mcp = FastMCP("Solar Up Search Console", stateless_http=True, json_response=True,
               token_verifier=Auth0Verifier(),
